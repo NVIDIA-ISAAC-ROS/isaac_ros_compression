@@ -27,18 +27,11 @@ class IsaacROSStereoH264EncoderLaunchFragment(IsaacROSLaunchFragment):
 
     @staticmethod
     def get_composable_nodes(interface_specs: Dict[str, Any]) -> Dict[str, ComposableNode]:
-        width = interface_specs['camera_resolution']['width']
-        height = interface_specs['camera_resolution']['height']
-
         return {
             'left_encoder_node': ComposableNode(
                 package='isaac_ros_h264_encoder',
                 plugin='nvidia::isaac_ros::h264_encoder::EncoderNode',
                 name='left_encoder_node',
-                parameters=[{
-                    'input_width': width,
-                    'input_height': height,
-                }],
                 remappings=[
                     ('image_raw', 'left/image_rect'),
                     ('image_compressed', 'left/image_compressed'),
@@ -49,10 +42,6 @@ class IsaacROSStereoH264EncoderLaunchFragment(IsaacROSLaunchFragment):
                 package='isaac_ros_h264_encoder',
                 plugin='nvidia::isaac_ros::h264_encoder::EncoderNode',
                 name='right_encoder_node',
-                parameters=[{
-                    'input_width': width,
-                    'input_height': height,
-                }],
                 remappings=[
                     ('image_raw', 'right/image_rect'),
                     ('image_compressed', 'right/image_compressed'),
@@ -68,9 +57,7 @@ def generate_launch_description():
         namespace='',
         executable='component_container_mt',
         composable_node_descriptions=list(
-            IsaacROSStereoH264EncoderLaunchFragment.get_composable_nodes({
-                'camera_resolution': {'width': 1920, 'height': 1200}
-            }).values()
+            IsaacROSStereoH264EncoderLaunchFragment.get_composable_nodes({}).values()
         ),
         output='screen'
     )

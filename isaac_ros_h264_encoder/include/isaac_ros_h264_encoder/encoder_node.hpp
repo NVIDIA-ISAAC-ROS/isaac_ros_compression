@@ -73,8 +73,6 @@ private:
   std::unique_ptr<V4L2Encoder> encoder_;
 
   // Encoder parameters
-  int32_t input_width_;
-  int32_t input_height_;
   bool encoder_initialized_{false};
   int32_t qp_;
   int32_t hw_preset_type_;

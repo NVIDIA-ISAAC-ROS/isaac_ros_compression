@@ -65,8 +65,6 @@ void keep_vpi_loaded(const rclcpp::Logger & logger)
 
 EncoderNode::EncoderNode(const rclcpp::NodeOptions & options)
 : rclcpp::Node("h264_encoder", options),
-  input_width_(declare_parameter<int32_t>("input_width", 1920)),
-  input_height_(declare_parameter<int32_t>("input_height", 1200)),
   qp_(declare_parameter<int32_t>("qp", 20)),
   hw_preset_type_(declare_parameter<int32_t>("hw_preset_type", 1)),
   profile_(declare_parameter<int32_t>("profile", 0)),
@@ -136,9 +134,6 @@ EncoderNode::EncoderNode(const rclcpp::NodeOptions & options)
 
 bool EncoderNode::initialize_encoder(uint32_t width, uint32_t height)
 {
-  input_width_ = width;
-  input_height_ = height;
-
   EncoderConfig enc_config;
   enc_config.width = width;
   enc_config.height = height;
@@ -231,14 +226,6 @@ void EncoderNode::image_callback(const sensor_msgs::msg::Image::ConstSharedPtr &
   if (!encoder_initialized_) {
     uint32_t w = msg->width;
     uint32_t h = msg->height;
-    if (w != static_cast<uint32_t>(input_width_) ||
-      h != static_cast<uint32_t>(input_height_))
-    {
-      RCLCPP_WARN(get_logger(),
-        "[EncoderNode] Configured resolution %dx%d does not match incoming frame %ux%u. "
-        "Using actual frame dimensions.",
-        input_width_, input_height_, w, h);
-    }
     if (!initialize_encoder(w, h)) {
       RCLCPP_ERROR(get_logger(),
         "[EncoderNode] Failed to initialize encoder for %ux%u. "
@@ -442,9 +429,10 @@ void EncoderNode::on_encoded_frame(EncodedFrame && frame)
         dst, frame.device_ptr, size, cudaMemcpyDeviceToDevice, output_stream_);
     } else if (frame.host_ptr) {
       // Tegra (nvgpu) path: the NVENC bitstream buffer is CPU-mapped. Issue
-      // a synchronous cudaMemcpy to the output buffer. This blocks until the copy is done,
+      // an async copy on output_stream_; the synchronization below completes it
       // so the V4L2 capture buffer is safe to re-enqueue when this callback returns.
-      err = cudaMemcpy(dst, frame.host_ptr, size, cudaMemcpyHostToDevice);
+      err = cudaMemcpyAsync(
+        dst, frame.host_ptr, size, cudaMemcpyHostToDevice, output_stream_);
     } else {
       // Fallback: H2D copy from host vector to output (device)
       // This path should not be hit in normal operation.
@@ -466,6 +454,7 @@ void EncoderNode::on_encoded_frame(EncodedFrame && frame)
     if (err != cudaSuccess) {
       RCLCPP_ERROR(
         get_logger(), "[EncoderNode] cudaStreamSynchronize failed: %s", cudaGetErrorString(err));
+      return;
     }
   }
 

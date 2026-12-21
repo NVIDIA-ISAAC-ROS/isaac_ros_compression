@@ -33,8 +33,6 @@ import rclpy
 
 from sensor_msgs.msg import CompressedImage, Image
 
-HEIGHT = 460
-WIDTH = 460
 SAVE_H264 = False
 UNSUPPORTED_COMPUTE_CAPS = ['8.0', '9.0', '10.0', '10.3']
 
@@ -70,8 +68,6 @@ def generate_test_description():
             plugin='nvidia::isaac_ros::h264_encoder::EncoderNode',
             namespace=IsaacROSEncoderTest.generate_namespace(),
             parameters=[{
-                    'input_height': HEIGHT,
-                    'input_width': WIDTH,
                     'config': 'pframe_cqp'
             }])
 
