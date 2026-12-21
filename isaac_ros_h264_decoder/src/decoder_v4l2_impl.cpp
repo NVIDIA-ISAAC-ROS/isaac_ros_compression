@@ -99,21 +99,21 @@ struct V4L2DecoderImpl
   std::thread decoder_thread;
   std::mutex queue_mutex;
   std::mutex decode_mutex;  // Serializes decode_frame calls to ensure FIFO order
-  // Metadata for frame correlation using FIFO queue.
-  // V4L2 decoder outputs frames in the same order as input (no B-frames in stream),
-  // so a simple queue maintains correct correlation.
+  // V4L2 echoes input timestamps on decoded outputs. Use a sequence ID to
+  // preserve ROS timestamps independently, including duplicate or non-monotonic values.
   struct FrameMetadata
   {
+    uint64_t sequence_id;
     uint64_t timestamp_ns;
     std::string frame_id;
   };
-  std::queue<FrameMetadata> metadata_queue;  // FIFO - V4L2 decoder preserves order
+  std::queue<FrameMetadata> metadata_queue;  // Input order (no B-frames)
 
-  // Frame tracking counters for monitoring
-  // Invariant: frames_in == frames_out + pending (metadata_queue.size())
-  // If violated, frames were dropped: dropped = frames_in - frames_out - pending
+  // Invariant: frames_in == frames_out + pending + dropped.
+  // Skipped inputs remain pending until a later decoded output confirms the drop.
   std::atomic<uint64_t> frames_in{0};
   std::atomic<uint64_t> frames_out{0};
+  uint64_t next_sequence_id{1};  // Protected by decode_mutex
 
   V4L2Decoder * parent{nullptr};
 
@@ -121,9 +121,10 @@ struct V4L2DecoderImpl
   int get_capture_plane_format(struct v4l2_format * fmt);
   int reqbufs_output_plane();
   int reqbufs_capture_plane();
-  int enqueue_plane_buffer(int q_index, uint32_t bytes_used, uint32_t buftype);
+  int enqueue_plane_buffer(
+    int q_index, uint32_t bytes_used, uint32_t buftype, uint64_t sequence_id = 0);
   int enqueue_all_capture_plane_buffers();
-  int dqbuf_plane(int * dqed_index, uint32_t buftype);
+  int dqbuf_plane(int * dqed_index, uint32_t buftype, uint64_t * sequence_id = nullptr);
 
   void invoke_callback(DecodedFrame && frame);
 };
@@ -276,7 +277,8 @@ int V4L2DecoderImpl::reqbufs_capture_plane()
   return 0;
 }
 
-int V4L2DecoderImpl::enqueue_plane_buffer(int q_index, uint32_t bytes_used, uint32_t buftype)
+int V4L2DecoderImpl::enqueue_plane_buffer(
+  int q_index, uint32_t bytes_used, uint32_t buftype, uint64_t sequence_id)
 {
   struct v4l2_buffer qbuf;
   struct v4l2_plane plane;
@@ -289,6 +291,11 @@ int V4L2DecoderImpl::enqueue_plane_buffer(int q_index, uint32_t bytes_used, uint
   qbuf.m.planes = &plane;
   qbuf.m.planes[0].bytesused = bytes_used;
   qbuf.length = 1;
+  if (buftype == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
+    qbuf.timestamp.tv_sec = sequence_id / 1000000;
+    qbuf.timestamp.tv_usec = sequence_id % 1000000;
+    qbuf.flags |= V4L2_BUF_FLAG_TIMESTAMP_COPY;
+  }
 
   return v4l2_ioctl::queue_buffer(dev_fd, &qbuf);
 }
@@ -306,7 +313,7 @@ int V4L2DecoderImpl::enqueue_all_capture_plane_buffers()
   return 0;
 }
 
-int V4L2DecoderImpl::dqbuf_plane(int * dqed_index, uint32_t buftype)
+int V4L2DecoderImpl::dqbuf_plane(int * dqed_index, uint32_t buftype, uint64_t * sequence_id)
 {
   struct v4l2_buffer dqbuf;
   struct v4l2_plane planes[kMaxPlanes];
@@ -324,6 +331,10 @@ int V4L2DecoderImpl::dqbuf_plane(int * dqed_index, uint32_t buftype)
   }
 
   *dqed_index = dqbuf.index;
+  if (sequence_id) {
+    *sequence_id =
+      static_cast<uint64_t>(dqbuf.timestamp.tv_sec) * 1000000 + dqbuf.timestamp.tv_usec;
+  }
   return 0;
 }
 
@@ -495,7 +506,10 @@ void decoder_thread_func(V4L2DecoderImpl * ctx)
       continue;
     }
 
-    if (ctx->dqbuf_plane(&dqbuf_index, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) != 0) {
+    uint64_t decoded_sequence_id = 0;
+    if (ctx->dqbuf_plane(
+        &dqbuf_index, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, &decoded_sequence_id) != 0)
+    {
       if (errno == EAGAIN) {
         continue;
       }
@@ -510,24 +524,27 @@ void decoder_thread_func(V4L2DecoderImpl * ctx)
     ctx->cp_dqbuf_available = true;
     timer = 0;
 
-    // Get metadata using FIFO - V4L2 decoder outputs in order (no B-frames)
+    // With no B-frames, earlier unmatched inputs were skipped by the decoder.
     uint64_t timestamp_ns = 0;
     std::string frame_id;
     bool metadata_valid = false;
     {
       std::lock_guard<std::mutex> lock(ctx->queue_mutex);
-      if (!ctx->metadata_queue.empty()) {
+      while (!ctx->metadata_queue.empty() &&
+        ctx->metadata_queue.front().sequence_id < decoded_sequence_id)
+      {
+        ctx->metadata_queue.pop();
+      }
+      if (!ctx->metadata_queue.empty() &&
+        ctx->metadata_queue.front().sequence_id == decoded_sequence_id)
+      {
         timestamp_ns = ctx->metadata_queue.front().timestamp_ns;
         frame_id = std::move(ctx->metadata_queue.front().frame_id);
         ctx->metadata_queue.pop();
         metadata_valid = true;
       } else {
-        // This should never happen - it means V4L2 produced output we didn't expect.
-        // The invariant (frames_in == frames_out + pending) will be violated.
         RCLCPP_ERROR(rclcpp::get_logger("V4L2Decoder"),
-          "[V4L2Decoder] BUG: metadata queue empty but V4L2 produced output! "
-          "(frames_in=%lu, frames_out=%lu, pending=0)",
-          ctx->frames_in.load(), ctx->frames_out.load());
+          "[V4L2Decoder] No metadata matching decoded frame sequence %lu", decoded_sequence_id);
       }
     }
 
@@ -920,14 +937,16 @@ bool V4L2Decoder::decode_frame(
     return false;
   }
 
-  // Store metadata in FIFO queue for correlation
-  // V4L2 decoder outputs frames in same order as input (no B-frames in stream)
+  const uint64_t sequence_id = impl_->next_sequence_id++;
+  // Keep ROS metadata associated with the sequence sent through V4L2.
   {
     std::lock_guard<std::mutex> lock(impl_->queue_mutex);
-    impl_->metadata_queue.push({timestamp_ns, frame_id});
+    impl_->metadata_queue.push({sequence_id, timestamp_ns, frame_id});
   }
 
-  if (impl_->enqueue_plane_buffer(q_index, size, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) != 0) {
+  if (impl_->enqueue_plane_buffer(
+      q_index, size, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, sequence_id) != 0)
+  {
     RCLCPP_ERROR(rclcpp::get_logger("V4L2Decoder"),
       "[V4L2Decoder] Failed to enqueue output plane buffer");
     return false;

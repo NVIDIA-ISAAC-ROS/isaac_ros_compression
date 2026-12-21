@@ -97,6 +97,24 @@ if(BUILD_TESTING)
     cmake_policy(SET CMP0148 OLD)
   endif()
 
+  find_package(ament_cmake_gtest REQUIRED)
+  if(ARCHITECTURE STREQUAL "aarch64"
+      AND vpi_VERSION VERSION_GREATER_EQUAL "4.1.4" AND vpi_VERSION VERSION_LESS "4.1.10")
+    # Affected VPI releases expose the legacy NvMedia2D ABI to NVENC.
+    set(nvmedia2d_library "/usr/lib/aarch64-linux-gnu/nvidia/libnvmedia2d.so")
+    if(EXISTS "${nvmedia2d_library}")
+      set(encoder_test_env ENV "LD_PRELOAD=${nvmedia2d_library}")
+    endif()
+  endif()
+  ament_add_gtest(encoder_output_stream_test test/encoder_output_stream_test.cpp ${encoder_test_env})
+  target_include_directories(encoder_output_stream_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../codec)
+  target_link_libraries(encoder_output_stream_test
+    encoder_node CUDA::cudart vpi ${CMAKE_DL_LIBS} ${cuda_buffer_TARGETS}
+    ${rclcpp_TARGETS} ${sensor_msgs_TARGETS})
+  target_link_options(encoder_output_stream_test PRIVATE
+    "-Wl,--export-dynamic-symbol=v4l2_ioctl")
+
   find_package(launch_testing_ament_cmake REQUIRED)
   add_launch_test(test/isaac_ros_h264_encoder_pol.py)
 endif()

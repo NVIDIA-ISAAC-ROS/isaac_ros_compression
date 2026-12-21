@@ -122,8 +122,6 @@ def generate_test_description():
             plugin='nvidia::isaac_ros::h264_encoder::EncoderNode',
             namespace=IsaacROSH264RoundTripTest.generate_namespace(),
             parameters=[{
-                'input_height': HEIGHT,
-                'input_width': WIDTH,
                 'config': 'iframe_cqp',
             }],
             remappings=[

@@ -21,7 +21,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>isaac_ros_h264_encoder</name>
-  <version>5.1.0</version>
+  <version>5.2.0</version>
   <description>H.264 Encoder</description>
 
   <maintainer email="isaac-ros-maintainers@nvidia.com">Isaac ROS Maintainers</maintainer>
@@ -46,6 +46,7 @@
   <depend condition="$ISAAC_ROS_PLATFORM != arm64-fastos">cuda-toolkit-13-2</depend>
   <depend condition="$ISAAC_ROS_PLATFORM == arm64-fastos">cuda-toolkit-13-0</depend>
 
+  <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
   <test_depend>isaac_ros_test</test_depend>

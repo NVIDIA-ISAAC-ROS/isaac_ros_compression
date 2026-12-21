@@ -550,8 +550,8 @@ void encoder_thread_func(V4L2EncoderImpl * ctx)
       frame.size = bs_size;
     } else {
       // For Tegra (nvgpu): expose the CPU-mapped NVENC capture buffer pointer directly.
-      // EncoderNode::on_encoded_frame issues a synchronous cudaMemcpy from this
-      // pointer to the output tensor before the callback returns, after which
+      // EncoderNode::on_encoded_frame copies from this pointer on output_stream_
+      // and synchronizes that stream before the callback returns, after which
       // the V4L2 buffer is re-enqueued. NvBufSurfaceSyncForCpu flushes the
       // DMA-writer cache so the read sees the bytes NVENC just wrote; see the
       // sibling GXF video_encoder response at videoencoder_response.cpp:94-96.

@@ -61,9 +61,9 @@ struct EncodedFrame
   /// Device pointer to H264 data (for dGPU, valid until callback returns)
   const void * device_ptr{nullptr};
   /// Host pointer to H264 data (Tegra (nvgpu): CPU-mapped NVENC capture buffer).
-  /// Valid only during the callback — consumer must issue a synchronous
-  /// cudaMemcpy(..., cudaMemcpyHostToDevice) before returning; the encoder
-  /// thread re-enqueues the V4L2 capture buffer immediately on return.
+  /// Valid only during the callback — consumer must complete the host-to-device
+  /// copy before returning; the encoder thread immediately re-enqueues the
+  /// V4L2 capture buffer.
   const void * host_ptr{nullptr};
   size_t size{0};              ///< Size in bytes (used with device_ptr / host_ptr)
   uint64_t timestamp_ns{0};    ///< Timestamp in nanoseconds

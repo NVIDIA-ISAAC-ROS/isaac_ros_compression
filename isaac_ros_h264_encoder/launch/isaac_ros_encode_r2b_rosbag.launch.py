@@ -37,8 +37,6 @@ def generate_launch_description():
         package='isaac_ros_h264_encoder',
         plugin='nvidia::isaac_ros::h264_encoder::EncoderNode',
         parameters=[{
-            'input_width': 1920,
-            'input_height': 1200,
             'config': 'iframe_cqp',
         }],
         remappings=[
@@ -52,8 +50,6 @@ def generate_launch_description():
         package='isaac_ros_h264_encoder',
         plugin='nvidia::isaac_ros::h264_encoder::EncoderNode',
         parameters=[{
-            'input_width': 1920,
-            'input_height': 1200,
             'config': 'iframe_cqp',
         }],
         remappings=[

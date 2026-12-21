@@ -238,9 +238,9 @@ void DecoderNode::on_decoded_frame(DecodedFrame && frame)
   auto stats = decoder_->get_frame_stats();
   if (stats.frames_dropped > last_frames_dropped_) {
     uint64_t new_drops = stats.frames_dropped - last_frames_dropped_;
-    RCLCPP_ERROR(
+    RCLCPP_WARN(
       get_logger(),
-      "[DecoderNode] FRAME DROP DETECTED: %lu new drop(s), total=%lu "
+      "[DecoderNode] Frames dropped: %lu new drop(s), total=%lu "
       "(in=%lu, out=%lu, pending=%lu)",
       new_drops, stats.frames_dropped,
       stats.frames_in, stats.frames_out, stats.pending);

@@ -71,10 +71,10 @@ struct DecoderFrameStats
 {
   uint64_t frames_in{0};       ///< Number of frames submitted to decoder
   uint64_t frames_out{0};      ///< Number of frames output from decoder
-  uint64_t frames_dropped{0};  ///< Frames dropped (metadata queue empty or error)
-  uint64_t pending{0};         ///< Frames currently in V4L2 pipeline (metadata queue size)
+  uint64_t frames_dropped{0};  ///< Confirmed drops, including undecodable startup frames
+  uint64_t pending{0};         ///< Inputs not yet matched to output or confirmed dropped
 
-  /// Check if any frames were dropped (indicates a bug)
+  /// Check if any frames were dropped (expected when joining a stream before an IDR)
   bool has_drops() const {return frames_dropped > 0;}
 };
 
